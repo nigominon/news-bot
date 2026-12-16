@@ -47,7 +47,7 @@ def get_unnotified(limit: int = 5) -> list[dict]:
     conn = get_connection()
     rows = conn.execute(
         "SELECT id, title, url FROM articles WHERE notified = 0 "
-        "ORDER BY id DESC LIMIT ?",
+        "ORDER BY published DESC, id ASC LIMIT ?",
         (limit,),
     ).fetchall()
     conn.close()

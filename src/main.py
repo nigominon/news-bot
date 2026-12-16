@@ -3,13 +3,11 @@ from fetch import fetch_articles
 from db import save_articles, get_unnotified, mark_notified
 from notify import send_slack
 
-FEED_URL = "http://feeds.bbci.co.uk/news/rss.xml"
+FEED_URL = "https://news.web.nhk/n-data/conf/na/rss/cat0.xml"
 
 
 def main() -> None:
     articles = fetch_articles(FEED_URL)
-    articles = [a for a in articles if "/news/articles/" in a["link"]
-                or "/sport/" in a["link"]]
     saved = save_articles(articles)
     print(f"取得: {len(articles)}件 / 新規保存: {saved}件")
 

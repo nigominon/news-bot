@@ -1,18 +1,21 @@
 # src/fetch.py
-import feedparser
-from urllib.parse import urlsplit
+from datetime import datetime, timezone
 
-def normalize_url(url: str) -> str:
-    parts = urlsplit(url)
-    return f"{parts.scheme}://{parts.netloc}{parts.path}"
+import feedparser
+
 
 def fetch_articles(feed_url: str) -> list[dict]:
     feed = feedparser.parse(feed_url)
-    return [
-        {"title": e.title, "link": e.link, "published": e.get("published", "")}
-        for e in feed.entries
-    ]
+    articles = []
+    for e in feed.entries:
+        parsed = e.get("published_parsed")
+        published = (
+            datetime(*parsed[:6], tzinfo=timezone.utc).isoformat() if parsed else ""
+        )
+        articles.append({"title": e.title, "link": e.link, "published": published})
+    return articles
+
 
 if __name__ == "__main__":
-    for a in fetch_articles("http://feeds.bbci.co.uk/news/rss.xml"):  # 実際のRSSに差し替え
-        print(a["title"], a["link"])
+    for a in fetch_articles("https://www3.nhk.or.jp/rss/news/cat0.xml"):
+        print(a["published"], a["title"], a["link"])
