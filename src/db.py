@@ -1,8 +1,15 @@
 # src/db.py
-import sqlite3
+import hashlib
+import json
+import os
 from urllib.parse import urlsplit
 
-DB_PATH = "articles.db"
+import firebase_admin
+from firebase_admin import credentials, firestore
+from google.api_core.exceptions import AlreadyExists
+from google.cloud.firestore_v1.base_query import FieldFilter
+
+_db = None
 
 
 def normalize_url(url: str) -> str:
@@ -11,52 +18,67 @@ def normalize_url(url: str) -> str:
     return f"{parts.scheme}://{parts.netloc}{parts.path}"
 
 
-def get_connection() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH)
-    conn.execute(
-        """
-        CREATE TABLE IF NOT EXISTS articles (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            title TEXT NOT NULL,
-            url TEXT NOT NULL UNIQUE,
-            published TEXT,
-            notified INTEGER NOT NULL DEFAULT 0,
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-        )
-        """
-    )
-    return conn
+def get_db():
+    """Firestoreに接続する。GitHub Actionsでは環境変数、ローカルではJSONファイルを使う"""
+    global _db
+    if _db is None:
+        raw = os.environ.get("FIREBASE_SERVICE_ACCOUNT")
+        if raw:
+            cred = credentials.Certificate(json.loads(raw))
+        else:
+            cred = credentials.Certificate("serviceAccountKey.json")
+        firebase_admin.initialize_app(cred)
+        _db = firestore.client()
+    return _db
+
+
+def _articles():
+    return get_db().collection("articles")
+
+
+def _doc_id(url: str) -> str:
+    # URLには "/" が含まれ、ドキュメントIDに使えないためハッシュ化する
+    return hashlib.sha256(url.encode()).hexdigest()
 
 
 def save_articles(articles: list[dict]) -> int:
     """新しい記事だけ保存し、保存できた件数を返す"""
-    conn = get_connection()
     saved = 0
-    with conn:
-        for a in articles:
-            cur = conn.execute(
-                "INSERT OR IGNORE INTO articles (title, url, published) VALUES (?, ?, ?)",
-                (a["title"], normalize_url(a["link"]), a["published"]),
+    for a in articles:
+        url = normalize_url(a["link"])
+        try:
+            # create() は、同じIDがすでにあると失敗する = 重複排除になる
+            _articles().document(_doc_id(url)).create(
+                {
+                    "title": a["title"],
+                    "url": url,
+                    "published": a["published"],
+                    "notified": False,
+                    "created_at": firestore.SERVER_TIMESTAMP,
+                }
             )
-            saved += cur.rowcount
-    conn.close()
+            saved += 1
+        except AlreadyExists:
+            pass
     return saved
 
+
 def get_unnotified(limit: int = 5) -> list[dict]:
-    """未通知の記事を新しい順に取り出す"""
-    conn = get_connection()
-    rows = conn.execute(
-        "SELECT id, title, url FROM articles WHERE notified = 0 "
-        "ORDER BY published DESC, id ASC LIMIT ?",
-        (limit,),
-    ).fetchall()
-    conn.close()
-    return [{"id": r[0], "title": r[1], "url": r[2]} for r in rows]
+    """未通知の記事を、公開日時の新しい順に取り出す"""
+    docs = _articles().where(filter=FieldFilter("notified", "==", False)).stream()
+    items = [{"id": d.id, **d.to_dict()} for d in docs]
+    items.sort(key=lambda x: x["published"], reverse=True)
+    return items[:limit]
 
 
-def mark_notified(article_id: int) -> None:
-    """通知済みにする"""
-    conn = get_connection()
-    with conn:
-        conn.execute("UPDATE articles SET notified = 1 WHERE id = ?", (article_id,))
-    conn.close()
+def mark_notified(article_id: str) -> None:
+    _articles().document(article_id).update({"notified": True})
+
+
+def mark_all_notified() -> None:
+    """残りの未通知記事も通知済みにする(古い記事を後日送らないため)"""
+    docs = _articles().where(filter=FieldFilter("notified", "==", False)).stream()
+    batch = get_db().batch()
+    for d in docs:
+        batch.update(d.reference, {"notified": True})
+    batch.commit()
