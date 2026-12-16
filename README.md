@@ -2,8 +2,6 @@
 
 NHKニュースのRSSから最新記事を取得し、毎朝Slackに通知するBotです。
 
-![Slack通知のスクリーンショット](images/slack.png)
-
 ## 機能
 
 - NHKのRSSから最新ニュースを取得
@@ -27,7 +25,7 @@ RSS → Python → Firestore → Slack
 - **状態をFirestoreに保存**:GitHub Actionsは実行ごとに環境が初期化されるため、通知済みの記事をクラウドDBで管理しました
 - **重複排除**:URLのハッシュをドキュメントIDにして、書き込み時に重複を防いでいます
 - **失敗時に再送される順序**:Slackへ送信できた記事だけを通知済みにしています
-- **秘密情報の管理**:Webhook URLなどはGitHub Secretsで管理し、リポジトリには含めていません
+
 
 ## 苦労した点
 
