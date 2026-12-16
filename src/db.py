@@ -41,3 +41,22 @@ def save_articles(articles: list[dict]) -> int:
             saved += cur.rowcount
     conn.close()
     return saved
+
+def get_unnotified(limit: int = 5) -> list[dict]:
+    """未通知の記事を新しい順に取り出す"""
+    conn = get_connection()
+    rows = conn.execute(
+        "SELECT id, title, url FROM articles WHERE notified = 0 "
+        "ORDER BY id DESC LIMIT ?",
+        (limit,),
+    ).fetchall()
+    conn.close()
+    return [{"id": r[0], "title": r[1], "url": r[2]} for r in rows]
+
+
+def mark_notified(article_id: int) -> None:
+    """通知済みにする"""
+    conn = get_connection()
+    with conn:
+        conn.execute("UPDATE articles SET notified = 1 WHERE id = ?", (article_id,))
+    conn.close()

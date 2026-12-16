@@ -1,8 +1,10 @@
 # src/notify.py
-import os, requests
+import os
+import requests
 from dotenv import load_dotenv
 
 load_dotenv()
+
 
 def send_slack(text: str) -> None:
     url = os.environ["SLACK_WEBHOOK_URL"]
